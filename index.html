@@ -83,6 +83,118 @@ header{padding-top:20px}
 <div class="field"><label>Adversaire</label><select id="opptype">
 <option value="human">Équipe humaine</option>
 <option value="computer">Ordinateur</option>
+  <script>
+const formations=[
+["4-3-3 A","Offensif","Attaque large et trois milieux."],
+["4-3-3 B","Offensif","Variante avec milieu plus axial."],
+["4-2-3-1","Équilibré","Un avant-centre soutenu par trois milieux offensifs."],
+["4-4-2 A","Équilibré","Deux attaquants et milieu à plat."],
+["4-4-2 B","Équilibré","Deux attaquants et milieu en losange."],
+["4-5-1","Défensif","Densité au milieu, pointe isolée."],
+["4-2-4","Offensif","Très agressif, attention à l'équilibre."],
+["3-4-3 A","Offensif","Trois défenseurs et jeu large."],
+["3-4-3 B","Offensif","Trois défenseurs, milieu différent."],
+["3-5-2","Équilibré","Densité centrale et deux attaquants."],
+["5-3-2","Défensif","Bloc bas et deux pointes."],
+["5-4-1 A","Défensif","Variante A du bloc compact à une pointe."],
+["5-4-1 B","Défensif","Variante B du bloc compact à une pointe."],
+["5-2-3 A","Équilibré","Ligne de cinq et trois attaquants, variante A."],
+["5-2-3 B","Équilibré","Ligne de cinq et trois attaquants, variante B."],
+["4-1-4-1","Équilibré","Milieu défensif et soutien axial."],
+["4-3-2-1","Équilibré","Deux soutiens derrière l'attaquant."],
+["4-1-3-2","Offensif","Deux pointes et milieu offensif."],
+["4-2-2-2","Équilibré","Deux milieux offensifs et deux pointes."],
+["3-6-1","Défensif","Contrôle du milieu, pointe isolée."],
+["5-3-1-1","Défensif","Bloc prudent et soutien de pointe."],
+["4-2-1-3","Offensif","Trois attaquants et meneur."],
+["3-3-3-1","Offensif","Structure très mobile et risquée."],
+["4-1-2-1-2","Équilibré","Losange compact et deux pointes."],
+["4-2-3-1 B","Équilibré","Variante de 4-2-3-1."],
+["5-2-1-2","Défensif","Bloc à cinq et deux attaquants."]
+];
+
+const $=id=>document.getElementById(id);
+formations.forEach(f=>{
+ let o=document.createElement("option");
+ o.value=f[0];
+ o.textContent=f[0];
+ $("opp").append(o);
+});
+let current=null;
+
+document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{
+ document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x===b));
+ document.querySelectorAll(".tabpage").forEach(x=>x.classList.toggle("hidden",x.id!==b.dataset.tab));
+ if(b.dataset.tab==="history")renderHistory();
+});
+
+function recommendation(){
+ const opp=$("opp").value;
+ const str=$("strength").value;
+ const venue=$("venue").value;
+ const goal=$("goal").value;
+ const opptype=$("opptype").value;
+ const ref=$("ref").value;
+ const plan=$("oppplan").value;
+ const mr=Number($("myrating").value);
+ const orr=Number($("oprating").value);
+ const mine=["myatt","mymid","mydef"].map(id=>Number($(id).value));
+ const theirs=["oppatt","oppmid","oppdef"].map(id=>Number($(id).value));
+ const completeLines=mine.every(Boolean)&&theirs.every(Boolean);
+ const lineDiff=completeLines?(mine.reduce((a,b)=>a+b,0)/3)-(theirs.reduce((a,b)=>a+b,0)/3):null;
+ const stadium=Number($("stadium").value)||0;
+ let level=str;
+ if(lineDiff!==null){
+  level=lineDiff>=12?"muchstrong":lineDiff>=5?"strong":lineDiff<=-12?"muchweak":lineDiff<=-5?"weak":"equal";
+ }else if(mr&&orr){
+  let d=mr-orr;
+  level=d>=12?"muchstrong":d>=5?"strong":d<=-12?"muchweak":d<=-5?"weak":"equal";
+ }
+ const veryStrong=["muchstrong"].includes(level);
+ const strong=veryStrong||level==="strong";
+ const weaker=level==="weak"||level==="muchweak";
+ let formation,style,press,tempo,styleScore,defline,midline,attackline,mark,offside,tackle,planName;
+
+ if(goal==="fortress"){
+  formation="4-2-3-1";style="Jeu de passes";press=55;tempo=55;styleScore=52;
+  defline="Défendre en profondeur";midline="Rester en position";
+  attackline="Attaquer uniquement";mark="Zonal";offside="Non";
+  planName="FORTERESSE — équilibre polyvalent";
+ }
+ else if(goal==="defend"||(weaker&&goal!=="attack"&&goal!=="goleada")){
+  formation=opp.includes("4-3-3")?"5-4-1":"5-3-2";
+  style="Contre-attaque";press=weaker?30:42;tempo=weaker?65:55;
+  defline="Repli défensif";midline="Rester en position";
+  attackline="Rester devant";mark="Zonal";offside="Non";
+  planName="Bloc compact + transitions";
+ }
+ else if(goal==="counter"||weaker){
+  formation=opp.includes("4-3-3")?"4-5-1":"5-3-2";
+  style="Contre-attaque";press=35;tempo=68;
+  defline="Rester en position";midline="Soutenir la défense";
+  attackline="Rester devant";mark="Zonal";offside="Non";
+  planName="Contre-attaque prudente";
+ }
+ else if(goal==="goleada"||goal==="attack"||strong){
+  formation=opp.includes("5-")?"4-3-3 A":"4-3-3 B";
+  style="Jeu sur les ailes";
+  press=goal==="goleada"?78:72;
+  tempo=goal==="goleada"?78:70;
+  defline="Soutenir le milieu";midline="Soutenir l'attaque";
+  attackline="Attaquer";mark="Zonal";
+  offside="Oui si défense rapide";
+  planName="Pression haute + largeur";
+ }
+ else{
+  formation=opp.includes("5-")?"4-3-3 A":opp.includes("3-")?"4-4-2 A":"4-2-3-1";
+  if(opp==="4-3-3 B"&&(level==="weak"||level==="muchweak"||level==="equal"))formation="5-4-1 B";
+  style=plan==="wing"?"Jeu dans l'axe":"Jeu sur les ailes";
+  press=58;tempo=60;
+  defline="Rester en position";midline="Soutenir l'attaque";
+  attackline="Attaquer";mark="Zonal";
+  offside="Selon vitesse des défenseurs";
+  planName="Équilibre + contrôle du milieu";
+ }
 </select></div>
 <div class="field"><label>Objectif</label><select id="goal">
 <option value="balanced">Gagner avec équilibre</option>
@@ -104,3 +216,235 @@ header{padding-top:20px}
 <div class="field"><label>Ta note défense (facultatif)</label><input id="mydef" type="number" min="1" max="120" placeholder="Ex. 91"></div>
 <div class="field"><label>Note attaque adverse (facultatif)</label><input id="oppatt" type="number" min="1" max="120" placeholder="Ex. 92"></div>
 <div class="field"><label>Note milieu adverse (facultatif)</label><input id="oppmid"
+<section id="library" class="tabpage hidden">
+<div class="panel">
+<h2>Bibliothèque des formations</h2>
+<p class="note">Repères de départ pour adapter le plan à la structure adverse. Une formation ne possède pas un contre universel : la qualité des joueurs, les tactiques et le contexte comptent aussi.</p>
+<div class="grid">
+<div class="field wide"><label>Filtrer les formations</label><input id="filter" placeholder="Ex. 4-3-3"></div>
+<div class="field wide"><label>Profil</label><select id="profile"><option value="all">Tous les profils</option><option value="attack">Offensif</option><option value="balanced">Équilibré</option><option value="defense">Défensif</option></select></div>
+</div>
+<div id="formationList"></div>
+</div>
+<div class="panel">
+<h2>Principes rapides</h2>
+<div class="cards">
+<div class="stat"><strong>4-3-3</strong><small>Largeur et pression offensive. Surveille les espaces derrière les latéraux.</small></div>
+<div class="stat"><strong>4-4-2</strong><small>Structure équilibrée. Cherche la supériorité au milieu ou entre les lignes.</small></div>
+<div class="stat"><strong>5-3-2 / 5-4-1</strong><small>Bloc dense. Écarte le jeu et évite de forcer dans l'axe.</small></div>
+<div class="stat"><strong>3 défenseurs</strong><small>Peut laisser des espaces sur les côtés. Évalue les pistons et les ailiers.</small></div>
+</div>
+</div>
+</section>
+
+<section id="history" class="tabpage hidden">
+<div class="panel">
+<h2>Historique des matchs</h2>
+<div class="cards" id="historyStats"></div>
+<div style="overflow:auto"><table><thead><tr><th>Date</th><th>Adversaire</th><th>Formation</th><th>Ta tactique</th><th>Score</th><th>Résultat</th></tr></thead><tbody id="historyRows"></tbody></table></div>
+<div class="actions"><button id="export">Exporter JSON</button><button id="clear">Effacer l'historique</button></div>
+<p class="note">Les données restent dans le stockage local de ce navigateur. Elles ne sont pas envoyées à un serveur.</p>
+</div>
+</section>
+
+<section id="changelog" class="tabpage hidden">
+<div class="panel">
+<h2>Veille tactique — saison 2026/27</h2>
+<p><span class="pill">Vérifié le 14/12/2026</span><span class="pill">Moteur : aucun changement confirmé</span><span class="pill">Méta : confiance limitée</span></p>
+<p>La fiche officielle Google Play indique une mise à jour le 9 décembre 2026 et la saison 26/27. L'historique iOS 4.14.52 évoque des corrections de bugs, sans annoncer de rééquilibrage tactique. Cela ne permet pas d'exclure des ajustements internes non documentés.</p>
+<h3>Recommandations communautaires à tester</h3>
+<table><thead><tr><th>Adversaire</th><th>Piste de contre</th><th>Fiabilité</th></tr></thead><tbody>
+<tr><td>4-3-3 B</td><td>5-4-1 B</td><td>Faible à moyenne — matrice communautaire indépendante</td></tr>
+<tr><td>4-3-3 A</td><td>5-4-1 A</td><td>Faible à moyenne — matrice communautaire indépendante</td></tr>
+<tr><td>4-2-3-1</td><td>4-3-3 B</td><td>Faible à moyenne — matrice communautaire indépendante</td></tr>
+<tr><td>Sans lecture adverse</td><td>4-2-3-1 équilibré</td><td>Faible — conseil de guide, pas un résultat garanti</td></tr>
+</tbody></table>
+<p class="note">Les ressources communautaires consultées publient des observations et matrices manuelles, pas des essais contrôlés ni des taux de victoire vérifiés. Les recommandations ne sont pas officielles et doivent être testées en amicaux puis confrontées à ton historique.</p>
+<h3>Journal des changements intégrés</h3>
+<ul>
+<li>Ajout de cet onglet de veille avec date de vérification et distinction officiel / communautaire.</li>
+<li>Ajout de formations différenciées 5-4-1 A/B et 5-2-3 A/B à la bibliothèque.</li>
+<li>Ajout d'une piste expérimentale 5-4-1 B contre 4-3-3 B dans le mode équilibré lorsque le rapport de force n'est pas favorable.</li>
+<li>Préservation du preset FORTERESSE : 4-2-3-1, jeu de passes, pressing 55, style 52, tempo 55, marquage zonal, hors-jeu non ; attaquants en attaque, milieux en position, défenseurs en profondeur.</li>
+<li>Aucun apprentissage automatique ni actualisation en ligne : l'historique reste local au navigateur.</li>
+</ul>
+<h3>Sources de veille</h3>
+<ul>
+<li><a href="https://play.google.com/store/apps/details?id=com.gamebasics.osm" target="_blank" rel="noopener">Fiche officielle OSM sur Google Play</a></li>
+<li><a href="https://apps.apple.com/us/app/online-soccer-manager-osm/id400201466" target="_blank" rel="noopener">Historique officiel App Store</a></li>
+<li><a href="https://osmtacticsapp.com/osm-tactics" target="_blank" rel="noopener">OSM Tactics — matrice communautaire</a></li>
+<li><a href="https://www.osmnextlevel.com/en/methodology/" target="_blank" rel="noopener">OSM Next Level — méthodologie et limites</a></li>
+</ul>
+<p class="note">La FORTERESSE reste ton preset de référence, pas une tactique invincible. La veille ne modifie pas les paramètres du jeu OSM.</p>
+</div>
+</section>
+</main>
+<footer>OSM Tactics Lab est un projet indépendant, non affilié à Online Soccer Manager ni à OSM Tactics Assistant. Il ne contourne aucun abonnement et ne garantit aucun résultat. Les réglages proposés sont indicatifs et doivent être validés par tes résultats.</footer>
+   if(goal==="fortress")styleScore=52;
+ else if(goal==="defend")styleScore=25;
+ else if(goal==="counter"||weaker)styleScore=38;
+ else if(goal==="goleada")styleScore=82;
+ else if(goal==="attack")styleScore=76;
+ else if(strong)styleScore=68;
+ else styleScore=55;
+
+ if(venue==="away"&&!strong){
+  press=Math.max(25,press-5);
+  if(tempo>60)tempo-=3;
+  styleScore=Math.max(20,styleScore-4);
+ }
+ if(venue==="home"&&strong){
+  press=Math.min(85,press+4);
+  styleScore=Math.min(88,styleScore+3);
+ }
+ if(venue==="home"&&stadium>0)press=Math.min(85,press+Math.min(3,stadium));
+ if(lineDiff!==null){
+  if(lineDiff<=-8){press=Math.max(25,press-4);tempo=Math.min(80,tempo+3);}
+  if(lineDiff>=8&&goal!=="defend")press=Math.min(85,press+3);
+ }
+ if(plan==="wing"&&formation.startsWith("4-"))style="Jeu dans l'axe";
+ if(plan==="center")style="Jeu sur les ailes";
+ if(plan==="long"||plan==="counter"){
+  offside="Non";
+  if(weaker)press=Math.max(25,press-3);
+ }
+ if(ref==="strict")tackle="Prudent";
+ else if(ref==="lenient")tackle="Agressif (risque maîtrisé)";
+ else tackle="Normal";
+ if(goal==="goleada"&&opptype==="computer"&&strong){
+  press=Math.min(85,press+3);
+  tempo=Math.min(85,tempo+3);
+ }
+
+ const settings=[
+ ["Formation",formation],["Plan de jeu",style],["Pressing",press+"/100"],
+ ["Style (défensif 0 ↔ offensif 100)",styleScore+"/100"],
+ ["Tempo",tempo+"/100"],["Consigne défense",defline],
+ ["Consigne milieu",midline],["Consigne attaque",attackline],
+ ["Marquage",mark],["Piège du hors-jeu",offside],["Tacles",tackle]
+ ];
+ current={opp,formation,strength:level,goal,settings,planName};
+
+ $("headline").innerHTML=`<p><span class="pill">${planName}</span><span class="pill">${levelLabel(level)}</span><span class="pill">${venue==="home"?"Domicile":venue==="away"?"Extérieur":"Neutre"}</span></p><p>${explain(opp,formation,level,goal)}</p>`;
+ $("stats").innerHTML=[
+ ["Formation conseillée",formation],["Pressing",press+"/100"],
+ ["Style",styleScore+"/100"],["Tempo",tempo+"/100"],["Plan de jeu",style]
+ ].map(x=>`<div class="stat"><small>${x[0]}</small><strong>${x[1]}</strong></div>`).join("");
+ $("settings").innerHTML=settings.map(x=>`<tr><th>${x[0]}</th><td>${x[1]}</td></tr>`).join("");
+
+ let tips=[];
+ if(goal==="fortress")tips.push("Preset FORTERESSE : 4-2-3-1, jeu de passes, pressing 55, style 52 et rythme 55. C'est une base polyvalente à tester, pas une tactique garantie contre toutes les formations.");
+ if(goal==="balanced"&&opp==="4-3-3 B"&&(level==="weak"||level==="muchweak"||level==="equal"))tips.push("Piste communautaire expérimentale : 5-4-1 B est référencé comme contre du 4-3-3 B par une matrice indépendante. Fiabilité limitée : teste-la en amical et compare tes résultats ; ce n'est pas une règle officielle.");
+ if(opp.startsWith("5-"))tips.push("Adversaire avec une ligne défensive dense : privilégie la largeur, les changements d'aile et les centres plutôt que de t'entêter dans l'axe.");
+ if(opp.startsWith("3-"))tips.push("Trois défenseurs : cherche à exploiter les couloirs et à étirer sa ligne. Protège les espaces laissés par tes propres latéraux.");
+ if(opp.startsWith("4-3-3"))tips.push("Contre une attaque à trois, évite de laisser tes latéraux isolés. Un milieu discipliné peut aider à fermer les couloirs.");
+ if(weaker)tips.push("Évite le pressing extrême et les lignes trop hautes : conserve une structure compacte et attaque vite après récupération.");
+ if(goal==="goleada")tips.push("Mode GOLEADA : utilise tes meilleurs joueurs offensifs, garde une forte présence dans la surface et surveille les contres. Une tactique agressive augmente aussi le risque défensif.");
+ if(plan==="counter")tips.push("Face aux transitions rapides, conserve une couverture derrière le ballon et n'active pas automatiquement le piège du hors-jeu.");
+ if(ref==="strict")tips.push("Arbitre sévère : privilégie les tacles prudents pour réduire le risque de cartons.");
+ if(venue==="away")tips.push("À l'extérieur, commence avec un équilibre légèrement plus prudent, surtout si les forces sont proches.");
+ $("advice").innerHTML=tips.map(t=>`<p>• ${t}</p>`).join("")+`<p class="note">Les curseurs sont des valeurs de départ sur une échelle indicative 0–100. Ajuste-les selon les résultats de ta ligue.</p>`;
+
+ const confidence=completeLines?"Moyenne — les notes des trois lignes sont renseignées, mais le moteur OSM reste opaque et les résultats doivent être testés.":(mr&&orr?"Faible à moyenne — comparaison globale uniquement.":"Faible — données de force incomplètes.");
+ $("confidence").textContent="Niveau de confiance : "+confidence;
+
+ const variants=[
+ ["Prudent",Math.max(20,press-10),Math.max(20,styleScore-12),Math.max(25,tempo-5),"Réduire les espaces et limiter les risques."],
+ ["Équilibré",press,styleScore,tempo,"Conserver le plan recommandé."],
+ ["Agressif",Math.min(90,press+10),Math.min(90,styleScore+12),Math.min(90,tempo+7),"Augmenter la pression, avec davantage de risque en transition."]
+ ];
+ $("variants").innerHTML=variants.map(v=>`<div class="stat"><strong>${v[0]}</strong><small>Pressing ${v[1]}/100 · Style ${v[2]}/100 · Tempo ${v[3]}/100</small><small>${v[4]}</small></div>`).join("");
+ $("result").classList.add("show");
+ $("result").scrollIntoView({behavior:"smooth",block:"start"});
+}
+
+function levelLabel(x){
+ return ({muchstrong:"Très supérieur",strong:"Supérieur",equal:"Équilibré",weak:"Inférieur",muchweak:"Très inférieur"})[x];
+}
+function explain(o,f,l,g){
+ return `Face à ${o}, le point de départ proposé est ${f}. ${l==="muchweak"||l==="weak"?"La priorité est de limiter les espaces et de jouer les transitions.":g==="goleada"?"L'approche vise un volume offensif élevé, sans garantie de large victoire.":"La recommandation cherche à exploiter les zones vulnérables tout en gardant un équilibre collectif."}`;
+}
+
+$("generate").onclick=recommendation;
+$("reset").onclick=()=>{
+ ["strength","venue","opptype","goal","ref","oppplan"].forEach(id=>$(id).selectedIndex=id==="strength"?2:0);
+ $("myrating").value="";$("oprating").value="";
+ ["myatt","mymid","mydef","oppatt","oppmid","oppdef"].forEach(id=>$(id).value="");
+ $("stadium").value="0";
+ $("result").classList.remove("show");
+};
+
+$("copy").onclick=()=>{
+ let t="OSM Tactics Lab\n"+current.settings.map(x=>x[0]+": "+x[1]).join("\n");
+ navigator.clipboard?.writeText(t).then(()=>alert("Tactique copiée."),()=>alert(t));
+};
+
+function getHistory(){
+ try{return JSON.parse(localStorage.getItem("osmLabHistory")||"[]");}
+ catch(e){return [];}
+}
+
+$("save").onclick=()=>{
+ if(!current)return;
+ let score=prompt("Entre le score final au format 2-1 (ton équipe-adversaire) :");
+ if(!score)return;
+ let m=score.match(/^(\d+)\s*[-:]\s*(\d+)$/);
+ if(!m){alert("Format invalide. Exemple : 2-1");return;}
+ let a=+m[1],b=+m[2];
+ let h=getHistory();
+ h.unshift({
+  date:new Date().toLocaleDateString("fr-FR"),
+  opp:current.opp,formation:current.formation,
+  plan:current.settings[1][1],score:`${a}-${b}`,
+  result:a>b?"V":a===b?"N":"D"
+ });
+ localStorage.setItem("osmLabHistory",JSON.stringify(h));
+ alert("Résultat enregistré.");
+};
+
+function renderHistory(){
+ let h=getHistory();
+ let w=h.filter(x=>x.result==="V").length;
+ let d=h.filter(x=>x.result==="N").length;
+ let l=h.filter(x=>x.result==="D").length;
+ $("historyStats").innerHTML=[
+ ["Matchs",h.length],["Victoires",w],["Nuls",d],["Défaites",l],
+ ["Taux de victoire",h.length?Math.round(w/h.length*100)+"%":"—"]
+ ].map(x=>`<div class="stat"><small>${x[0]}</small><strong>${x[1]}</strong></div>`).join("");
+ $("historyRows").innerHTML=h.map(x=>`<tr><td>${x.date}</td><td>${x.opp}</td><td>${x.formation}</td><td>${x.plan}</td><td>${x.score}</td><td>${x.result}</td></tr>`).join("")||'<tr><td colspan="6">Aucun match enregistré.</td></tr>';
+}
+
+$("clear").onclick=()=>{
+ if(confirm("Effacer tout l'historique local ?")){
+  localStorage.removeItem("osmLabHistory");
+  renderHistory();
+ }
+};
+
+$("export").onclick=()=>{
+ let blob=new Blob([JSON.stringify(getHistory(),null,2)],{type:"application/json"});
+ let a=document.createElement("a");
+ a.href=URL.createObjectURL(blob);
+ a.download="osm-tactics-historique.json";
+ a.click();
+ URL.revokeObjectURL(a.href);
+};
+
+function renderLibrary(){
+ let q=$("filter").value.toLowerCase(),p=$("profile").value;
+ let rows=formations.filter(f=>(f[0].toLowerCase().includes(q)||f[2].toLowerCase().includes(q))&&(p==="all"||f[1].toLowerCase()===p));
+ $("formationList").innerHTML=rows.map(f=>`<div class="stat" style="margin-top:9px"><strong>${f[0]}</strong> <span class="pill">${f[1]}</span><small>${f[2]}</small><button style="margin-top:8px" onclick="selectFormation('${f[0]}')">Utiliser comme adversaire</button></div>`).join("")||"Aucun résultat.";
+}
+
+window.selectFormation=n=>{
+ $("opp").value=n;
+ document.querySelector('[data-tab="prep"]').click();
+};
+
+$("filter").oninput=renderLibrary;
+$("profile").onchange=renderLibrary;
+renderLibrary();
+renderHistory();
+</script>
+</body>
+</html>
