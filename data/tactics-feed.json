@@ -1,6 +1,12 @@
 {
-  "generated_at": "2026-12-17T09:47:27.315045+00:00",
-  "sources_status": "Erreur de collecte : HTTPError",
+  "generated_at": "2026-12-18T10:38:48.753411+00:00",
+  "sources_status": "Échec des sources : Reddit OSM: HTTP 404 ; OSM Guide: URLError",
+  "sources_checked": 2,
+  "items_count": 0,
   "items": [],
-  "notice": "Veille communautaire, tactiques non vérifiées."
+  "errors": [
+    "Reddit OSM: HTTP 404",
+    "OSM Guide: URLError"
+  ],
+  "notice": "Informations communautaires non vérifiées. Ne constituent pas des tactiques validées."
 }
