@@ -102,14 +102,3 @@ Path("data/tactics-feed.json").write_text(
 print(status)
 print(f"Publications récupérées : {len(items)}")
 
-### Après avoir remplacé le code
-
-1. Appuie sur **Commit changes**.
-2. Retourne dans **Actions**.
-3. Lance **Run workflow**.
-4. Attends que les deux étapes soient vertes.
-5. Ouvre `data/tactics-feed.json`.
-
-**Attention :** les adresses RSS proposées doivent encore être testées. Une exécution verte ne garantit pas que les sources ont fourni des publications.
-
-Envoie-moi ensuite le nouveau contenu de `tactics-feed.json` et nous vérifierons la collecte.
