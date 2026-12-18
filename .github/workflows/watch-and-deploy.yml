@@ -5,7 +5,7 @@ on:
   schedule:
     - cron: "17 6 * * *"
   push:
-    branches: [principal]
+    branches: [main]
 
 permissions:
   contents: write
@@ -45,7 +45,7 @@ jobs:
       - name: Récupérer la dernière version
         uses: actions/checkout@v4
         with:
-          ref: principal
+          ref: main
 
       - name: Configurer GitHub Pages
         uses: actions/configure-pages@v5
