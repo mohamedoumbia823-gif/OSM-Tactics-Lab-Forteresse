@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-28T08:53:06.037650+00:00",
+  "generated_at": "2026-12-28T09:00:23.000493+00:00",
   "status": "Échec partiel ou total des sources",
   "sources_checked": 3,
   "items_count": 0,
@@ -18,6 +18,12 @@
       "error": "OSM Guide: URLError: <urlopen error [Errno -2] Name or service not known>"
     },
     {
+      "name": "YouTube Data API",
+      "type": "community_video",
+      "status": "skipped",
+      "reason": "Secret GitHub YOUTUBE_API_KEY absent; aucune recherche YouTube effectuée."
+    },
+    {
       "name": "Aide officielle OSM — meilleures tactiques",
       "type": "official_reference",
       "status": "error",
@@ -29,5 +35,5 @@
     "OSM Guide: URLError: <urlopen error [Errno -2] Name or service not known>",
     "Aide officielle OSM — meilleures tactiques: HTTPError: HTTP Error 403: Forbidden"
   ],
-  "notice": "Les flux communautaires sont non vérifiés. Une modification d'une page officielle signale un changement de contenu, pas nécessairement un changement du moteur de match. Aucune tactique n'est validée automatiquement."
+  "notice": "Les flux communautaires et vidéos YouTube sont non vérifiés. Une modification d'une page officielle signale un changement de contenu, pas nécessairement un changement du moteur de match. Aucune tactique n'est validée automatiquement."
 }
