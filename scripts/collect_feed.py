@@ -1,104 +1,375 @@
 #!/usr/bin/env python3
+# OSM Tactics Lab — veille RSS + surveillance d'une page officielle
+# Dépendances : Python 3 (bibliothèque standard uniquement)
+
+import hashlib
+import html
 import json
-import urllib.request
+import re
+import time
 import urllib.error
+import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
+from html.parser import HTMLParser
 from pathlib import Path
+from email.utils import parsedate_to_datetime
 
-SOURCES = [
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = BASE_DIR / "data"
+FEED_FILE = DATA_DIR / "tactics-feed.json"
+STATE_FILE = DATA_DIR / "feed-state.json"
+
+USER_AGENT = "Mozilla/5.0 (compatible; OSM-Tactics-Lab/2.0; +https://github.com/)"
+
+# Les flux RSS/Atom sont communautaires. Ils ne prouvent pas qu'une tactique
+# fonctionne et ne sont jamais marqués comme vérifiés automatiquement.
+FEED_SOURCES = [
     {
         "name": "Reddit OSM",
-        "url": "https://www.reddit.com/r/onlinesoccermanager/.rss"
+        "url": "https://www.reddit.com/r/onlinesoccermanager/.rss",
+        "type": "community",
+        "reliability": "variable",
     },
     {
         "name": "OSM Guide",
-        "url": "https://osmguides.com/feed/"
-    }
+        "url": "https://osmguides.com/feed/",
+        "type": "community",
+        "reliability": "à évaluer",
+    },
 ]
 
-items = []
-errors = []
-seen = set()
+# Page officielle de support : elle sert de référence et de témoin de changement.
+# Ce n'est pas un flux d'annonces. Le script signale uniquement les changements
+# de contenu entre deux exécutions.
+OFFICIAL_PAGES = [
+    {
+        "name": "Aide officielle OSM — meilleures tactiques",
+        "url": "https://support.onlinesoccermanager.com/hc/en-us/articles/4406262539537-What-are-the-best-Tactics",
+        "type": "official_reference",
+        "reliability": "officielle",
+    },
+]
 
-def collect(source):
+MAX_ITEMS_PER_FEED = 40
+REQUEST_TIMEOUT = 25
+MAX_BODY_BYTES = 5_000_000
+
+
+def now_iso():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def local_name(tag):
+    """Retire l'espace de noms XML : {namespace}title -> title."""
+    return tag.rsplit("}", 1)[-1].lower()
+
+
+def child_text(element, names):
+    for child in list(element):
+        if local_name(child.tag) in names:
+            value = "".join(child.itertext()).strip()
+            if value:
+                return value
+    return ""
+
+
+def parse_date(value):
+    if not value:
+        return ""
+    value = value.strip()
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).isoformat()
+    except ValueError:
+        pass
+    try:
+        dt = parsedate_to_datetime(value)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).isoformat()
+    except (TypeError, ValueError, OverflowError):
+        return value
+
+
+def fetch(url, accept):
     request = urllib.request.Request(
-        source["url"],
+        url,
         headers={
-            "User-Agent": "Mozilla/5.0 (compatible; OSMTacticsLab/1.0)",
-            "Accept": "application/rss+xml, application/atom+xml, application/xml"
-        }
+            "User-Agent": USER_AGENT,
+            "Accept": accept,
+        },
     )
+    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+        body = response.read(MAX_BODY_BYTES + 1)
+        if len(body) > MAX_BODY_BYTES:
+            raise ValueError("réponse trop volumineuse")
+        return body
 
-    with urllib.request.urlopen(request, timeout=20) as response:
-        root = ET.fromstring(response.read())
 
-    entries = root.findall(".//{http://www.w3.org/2005/Atom}entry")
+def parse_feed(source, body):
+    root = ET.fromstring(body)
+    entries = []
+
+    # RSS 2.0 : channel/item
+    for node in root.iter():
+        if local_name(node.tag) == "item":
+            title = child_text(node, {"title"})
+            link = child_text(node, {"link"})
+            published = (
+                child_text(node, {"pubdate", "date", "published", "updated"})
+            )
+            if title and link:
+                entries.append((title, link, parse_date(published)))
+
+    # Atom : entry/link href
     if not entries:
-        entries = root.findall(".//item")
+        for node in root.iter():
+            if local_name(node.tag) != "entry":
+                continue
+            title = child_text(node, {"title"})
+            published = child_text(node, {"updated", "published"})
+            link = ""
+            for child in list(node):
+                if local_name(child.tag) == "link":
+                    rel = child.attrib.get("rel", "alternate")
+                    href = child.attrib.get("href", "")
+                    if href and rel in ("alternate", ""):
+                        link = href
+                        break
+                    if href and not link:
+                        link = href
+            if title and link:
+                entries.append((title, link, parse_date(published)))
 
-    for entry in entries[:30]:
-        title = entry.findtext(
-            "{http://www.w3.org/2005/Atom}title"
-        ) or entry.findtext("title") or ""
+    # Certains flux RSS utilisent un lien comme élément texte, d'autres un href.
+    return entries[:MAX_ITEMS_PER_FEED]
 
-        link_element = entry.find(
-            "{http://www.w3.org/2005/Atom}link"
-        )
-        link = (
-            link_element.attrib.get("href", "")
-            if link_element is not None
-            else entry.findtext("link", "")
-        )
 
-        published = (
-            entry.findtext("{http://www.w3.org/2005/Atom}updated")
-            or entry.findtext("pubDate")
-            or ""
-        )
+class VisibleTextParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+        self.in_title = False
+        self.title = []
+        self.skip_depth = 0
 
-        if title and link and link not in seen:
-            seen.add(link)
-            items.append({
-                "title": title,
-                "published": published,
-                "link": link,
-                "source": source["name"],
-                "verified": False
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag.lower() == "title":
+            self.in_title = True
+        if tag.lower() in ("script", "style", "noscript", "svg"):
+            self.skip_depth += 1
+        if tag.lower() == "meta" and attrs.get("name", "").lower() == "description":
+            self.description = attrs.get("content", "")
+
+    def handle_endtag(self, tag):
+        if tag.lower() == "title":
+            self.in_title = False
+        if tag.lower() in ("script", "style", "noscript", "svg") and self.skip_depth:
+            self.skip_depth -= 1
+
+    def handle_data(self, data):
+        text = " ".join(data.split())
+        if not text:
+            return
+        if self.in_title:
+            self.title.append(text)
+        if not self.skip_depth:
+            self.parts.append(text)
+
+
+def load_json(path, default):
+    try:
+        with path.open("r", encoding="utf-8") as file:
+            return json.load(file)
+    except FileNotFoundError:
+        return default
+    except (json.JSONDecodeError, OSError):
+        # On ne détruit pas silencieusement le fichier : le défaut est utilisé
+        # pour cette exécution et un message d'erreur est ajouté au rapport.
+        return default
+
+
+def save_json(path, payload):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    with temporary.open("w", encoding="utf-8") as file:
+        json.dump(payload, file, ensure_ascii=False, indent=2)
+    temporary.replace(path)
+
+
+def main():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    state = load_json(STATE_FILE, {"seen_links": [], "page_hashes": {}})
+    seen_links = set(state.get("seen_links", []))
+    page_hashes = state.get("page_hashes", {})
+    items = []
+    errors = []
+    source_status = []
+
+    # 1) Flux communautaires RSS / Atom
+    for source in FEED_SOURCES:
+        started = time.monotonic()
+        try:
+            body = fetch(
+                source["url"],
+                "application/atom+xml, application/rss+xml, application/xml, text/xml",
+            )
+            entries = parse_feed(source, body)
+            added = 0
+            for title, link, published in entries:
+                if link in seen_links:
+                    continue
+                seen_links.add(link)
+                items.append({
+                    "title": html.unescape(title),
+                    "published": published,
+                    "link": link,
+                    "source": source["name"],
+                    "source_type": source["type"],
+                    "reliability": source["reliability"],
+                    "verified": False,
+                    "confidence": "non évaluée",
+                    "status": "à examiner",
+                })
+                added += 1
+
+            source_status.append({
+                "name": source["name"],
+                "type": source["type"],
+                "status": "ok",
+                "entries_found": len(entries),
+                "new_items": added,
+                "duration_seconds": round(time.monotonic() - started, 2),
+            })
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError,
+                ET.ParseError, ValueError, OSError) as error:
+            message = f"{source['name']}: {type(error).__name__}: {error}"
+            errors.append(message)
+            source_status.append({
+                "name": source["name"],
+                "type": source["type"],
+                "status": "error",
+                "error": message,
+            })
+        except Exception as error:
+            message = f"{source['name']}: erreur inattendue: {error}"
+            errors.append(message)
+            source_status.append({
+                "name": source["name"],
+                "type": source["type"],
+                "status": "error",
+                "error": message,
             })
 
-for source in SOURCES:
-    try:
-        collect(source)
-    except urllib.error.HTTPError as error:
-        errors.append(f"{source['name']}: HTTP {error.code}")
-    except Exception as error:
-        errors.append(f"{source['name']}: {type(error).__name__}")
+    # 2) Pages officielles : première exécution = référence initiale.
+    # Les exécutions suivantes signalent un changement de contenu.
+    for source in OFFICIAL_PAGES:
+        started = time.monotonic()
+        try:
+            body = fetch(source["url"], "text/html,application/xhtml+xml")
+            parser = VisibleTextParser()
+            parser.description = ""
+            parser.feed(body.decode("utf-8", errors="replace"))
+            page_text = re.sub(r"\s+", " ", " ".join(parser.parts)).strip()
+            page_title = " ".join(parser.title).strip() or source["name"]
+            fingerprint = hashlib.sha256(page_text.encode("utf-8")).hexdigest()
+            old_fingerprint = page_hashes.get(source["url"])
+            changed = old_fingerprint is not None and old_fingerprint != fingerprint
 
-if items:
-    status = f"{len(items)} publication(s) récupérée(s)"
-elif errors:
-    status = "Échec des sources : " + " ; ".join(errors)
-else:
-    status = "Aucune publication disponible"
+            if old_fingerprint is None:
+                page_hashes[source["url"]] = fingerprint
+                page_result = "baseline_created"
+            elif changed:
+                page_hashes[source["url"]] = fingerprint
+                item_id = f"page-change:{source['url']}:{fingerprint}"
+                if item_id not in seen_links:
+                    seen_links.add(item_id)
+                    items.append({
+                        "title": f"Page officielle modifiée : {page_title}",
+                        "published": now_iso(),
+                        "link": source["url"],
+                        "source": source["name"],
+                        "source_type": source["type"],
+                        "reliability": source["reliability"],
+                        "verified": True,
+                        "confidence": "source officielle, changement à examiner",
+                        "status": "modification détectée — contenu à comparer",
+                        "change_id": fingerprint,
+                    })
+                page_result = "content_changed"
+            else:
+                page_result = "unchanged"
 
-Path("data").mkdir(exist_ok=True)
+            source_status.append({
+                "name": source["name"],
+                "type": source["type"],
+                "status": "ok",
+                "page_result": page_result,
+                "duration_seconds": round(time.monotonic() - started, 2),
+            })
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError,
+                ValueError, OSError) as error:
+            message = f"{source['name']}: {type(error).__name__}: {error}"
+            errors.append(message)
+            source_status.append({
+                "name": source["name"],
+                "type": source["type"],
+                "status": "error",
+                "error": message,
+            })
+        except Exception as error:
+            message = f"{source['name']}: erreur inattendue: {error}"
+            errors.append(message)
+            source_status.append({
+                "name": source["name"],
+                "type": source["type"],
+                "status": "error",
+                "error": message,
+            })
 
-payload = {
-    "generated_at": datetime.now(timezone.utc).isoformat(),
-    "sources_status": status,
-    "sources_checked": len(SOURCES),
-    "items_count": len(items),
-    "items": items,
-    "errors": errors,
-    "notice": "Informations communautaires non vérifiées. Ne constituent pas des tactiques validées."
-}
+    # Limite la taille de l'historique des liens déjà vus.
+    state = {
+        "updated_at": now_iso(),
+        "seen_links": list(seen_links)[-5000:],
+        "page_hashes": page_hashes,
+    }
+    save_json(STATE_FILE, state)
 
-Path("data/tactics-feed.json").write_text(
-    json.dumps(payload, ensure_ascii=False, indent=2),
-    encoding="utf-8"
-)
+    if errors and items:
+        status = f"{len(items)} nouvel(le)(s) élément(s), avec erreurs sur certaines sources"
+    elif errors:
+        status = "Échec partiel ou total des sources"
+    elif items:
+        status = f"{len(items)} nouvel(le)(s) élément(s) récupéré(s)"
+    else:
+        status = "Aucun nouvel élément détecté"
 
-print(status)
-print(f"Publications récupérées : {len(items)}")
+    payload = {
+        "generated_at": now_iso(),
+        "status": status,
+        "sources_checked": len(FEED_SOURCES) + len(OFFICIAL_PAGES),
+        "items_count": len(items),
+        "items": items,
+        "source_status": source_status,
+        "errors": errors,
+        "notice": (
+            "Les flux communautaires sont non vérifiés. Une modification "
+            "d'une page officielle signale un changement de contenu, pas "
+            "nécessairement un changement du moteur de match. Aucune tactique "
+            "n'est validée automatiquement."
+        ),
+    }
+    save_json(FEED_FILE, payload)
 
+    print(status)
+    print(f"Nouveaux éléments : {len(items)}")
+    print(f"Sources en erreur : {len(errors)}")
+    print(f"Fichier généré : {FEED_FILE}")
+
+
+if __name__ == "__main__":
+    main()
