@@ -9,6 +9,7 @@ import re
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from html.parser import HTMLParser
@@ -54,6 +55,17 @@ OFFICIAL_PAGES = [
 MAX_ITEMS_PER_FEED = 40
 REQUEST_TIMEOUT = 25
 MAX_BODY_BYTES = 5_000_000
+
+# YouTube : recherche publique via l'API officielle.
+# Ajouter YOUTUBE_API_KEY dans GitHub > Settings > Secrets and variables >
+# Actions > New repository secret. Sans clé, la veille continue sans YouTube.
+YOUTUBE_API_URL = "https://www.googleapis.com/youtube/v3/search"
+YOUTUBE_QUERIES = [
+    "Online Soccer Manager OSM tactics",
+    "OSM counter tactics formation",
+    "Online Soccer Manager 4-2-3-1 tactics",
+]
+YOUTUBE_MAX_RESULTS_PER_QUERY = 10
 
 
 def now_iso():
@@ -201,6 +213,77 @@ def save_json(path, payload):
     temporary.replace(path)
 
 
+
+def collect_youtube(api_key, seen_links):
+    """Recherche des vidéos OSM publiques via YouTube Data API v3."""
+    collected = []
+    statuses = []
+
+    for query in YOUTUBE_QUERIES:
+        params = urllib.parse.urlencode({
+            "part": "snippet",
+            "q": query,
+            "type": "video",
+            "order": "date",
+            "publishedAfter": "2025-01-01T00:00:00Z",
+            "maxResults": YOUTUBE_MAX_RESULTS_PER_QUERY,
+            "relevanceLanguage": "en",
+            "key": api_key,
+        })
+        url = f"{YOUTUBE_API_URL}?{params}"
+        try:
+            body = fetch(url, "application/json")
+            data = json.loads(body.decode("utf-8"))
+            results = data.get("items", [])
+            added = 0
+
+            for result in results:
+                video_id = (result.get("id") or {}).get("videoId")
+                snippet = result.get("snippet") or {}
+                title = snippet.get("title", "").strip()
+                if not video_id or not title:
+                    continue
+
+                link = f"https://www.youtube.com/watch?v={video_id}"
+                if link in seen_links:
+                    continue
+                seen_links.add(link)
+
+                collected.append({
+                    "title": html.unescape(title),
+                    "published": parse_date(snippet.get("publishedAt", "")),
+                    "link": link,
+                    "source": "YouTube — recherche OSM",
+                    "source_type": "community_video",
+                    "channel": snippet.get("channelTitle", ""),
+                    "reliability": "à évaluer — vidéo communautaire",
+                    "verified": False,
+                    "confidence": "non évaluée",
+                    "status": "vidéo à examiner; vérifier date, match et paramètres",
+                    "description": (snippet.get("description", "") or "")[:500],
+                })
+                added += 1
+
+            statuses.append({
+                "name": f"YouTube: {query}",
+                "type": "community_video",
+                "status": "ok",
+                "entries_found": len(results),
+                "new_items": added,
+            })
+
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError,
+                ValueError, OSError, json.JSONDecodeError) as error:
+            statuses.append({
+                "name": f"YouTube: {query}",
+                "type": "community_video",
+                "status": "error",
+                "error": f"{type(error).__name__}: {error}",
+            })
+
+    return collected, statuses
+
+
 def main():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     state = load_json(STATE_FILE, {"seen_links": [], "page_hashes": {}})
@@ -265,7 +348,24 @@ def main():
                 "error": message,
             })
 
-    # 2) Pages officielles : première exécution = référence initiale.
+    # 2) YouTube : activé uniquement si la clé API est configurée.
+    youtube_api_key = __import__("os").environ.get("YOUTUBE_API_KEY", "").strip()
+    if youtube_api_key:
+        youtube_items, youtube_status = collect_youtube(youtube_api_key, seen_links)
+        items.extend(youtube_items)
+        source_status.extend(youtube_status)
+        for result in youtube_status:
+            if result.get("status") == "error":
+                errors.append(f"{result['name']}: {result.get('error', 'erreur inconnue')}")
+    else:
+        source_status.append({
+            "name": "YouTube Data API",
+            "type": "community_video",
+            "status": "skipped",
+            "reason": "Secret GitHub YOUTUBE_API_KEY absent; aucune recherche YouTube effectuée.",
+        })
+
+    # 3) Pages officielles : première exécution = référence initiale.
     # Les exécutions suivantes signalent un changement de contenu.
     for source in OFFICIAL_PAGES:
         started = time.monotonic()
@@ -351,13 +451,13 @@ def main():
     payload = {
         "generated_at": now_iso(),
         "status": status,
-        "sources_checked": len(FEED_SOURCES) + len(OFFICIAL_PAGES),
+        "sources_checked": len(FEED_SOURCES) + len(OFFICIAL_PAGES) + (len(YOUTUBE_QUERIES) if youtube_api_key else 0),
         "items_count": len(items),
         "items": items,
         "source_status": source_status,
         "errors": errors,
         "notice": (
-            "Les flux communautaires sont non vérifiés. Une modification "
+            "Les flux communautaires et vidéos YouTube sont non vérifiés. Une modification "
             "d'une page officielle signale un changement de contenu, pas "
             "nécessairement un changement du moteur de match. Aucune tactique "
             "n'est validée automatiquement."
