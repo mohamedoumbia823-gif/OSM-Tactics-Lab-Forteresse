@@ -1,12 +1,33 @@
 {
-  "generated_at": "2026-12-28T07:38:53.197296+00:00",
-  "sources_status": "Échec des sources : Reddit OSM: HTTP 404 ; OSM Guide: URLError",
-  "sources_checked": 2,
+  "generated_at": "2026-12-28T08:53:06.037650+00:00",
+  "status": "Échec partiel ou total des sources",
+  "sources_checked": 3,
   "items_count": 0,
   "items": [],
-  "errors": [
-    "Reddit OSM: HTTP 404",
-    "OSM Guide: URLError"
+  "source_status": [
+    {
+      "name": "Reddit OSM",
+      "type": "community",
+      "status": "error",
+      "error": "Reddit OSM: HTTPError: HTTP Error 404: Not Found"
+    },
+    {
+      "name": "OSM Guide",
+      "type": "community",
+      "status": "error",
+      "error": "OSM Guide: URLError: <urlopen error [Errno -2] Name or service not known>"
+    },
+    {
+      "name": "Aide officielle OSM — meilleures tactiques",
+      "type": "official_reference",
+      "status": "error",
+      "error": "Aide officielle OSM — meilleures tactiques: HTTPError: HTTP Error 403: Forbidden"
+    }
   ],
-  "notice": "Informations communautaires non vérifiées. Ne constituent pas des tactiques validées."
+  "errors": [
+    "Reddit OSM: HTTPError: HTTP Error 404: Not Found",
+    "OSM Guide: URLError: <urlopen error [Errno -2] Name or service not known>",
+    "Aide officielle OSM — meilleures tactiques: HTTPError: HTTP Error 403: Forbidden"
+  ],
+  "notice": "Les flux communautaires sont non vérifiés. Une modification d'une page officielle signale un changement de contenu, pas nécessairement un changement du moteur de match. Aucune tactique n'est validée automatiquement."
 }
